@@ -33,6 +33,11 @@ jobs:
       - name: Allow JDK 21 in build doctor
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: sed -i "s/java == 17/java in (17, 21)/" scripts/build_doctor.py
+      - name: Disable screenshot block (TEST BUILD ONLY)
+        working-directory: build_src/NeuroPilot-AI-v4.3
+        run: |
+          grep -rl FLAG_SECURE app/src/main/java | xargs sed -i -E 's#addFlags\((android\.view\.)?WindowManager\.LayoutParams\.FLAG_SECURE\)#addFlags(0 /* FLAG_SECURE */)#g'
+          grep -rn "FLAG_SECURE" app/src/main/java | head -3
       - name: Build, lint and verify v4.3 APK
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: bash scripts/build-android.sh
