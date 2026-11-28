@@ -13,7 +13,7 @@ jobs:
       - name: Unzip Merged v4.3 Project
         run: |
           ls -la
-          ZIP=$(ls NeuroPilot*.zip | head -n1)
+          ZIP=$(ls *NeuroPilot*.zip | head -n1)
           echo "Using zip: $ZIP"
           rm -rf build_src
           mkdir -p build_src
@@ -46,4 +46,3 @@ jobs:
           path: build_src/NeuroPilot-AI-v4.3/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-          
