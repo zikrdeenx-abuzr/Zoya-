@@ -1,0 +1,36 @@
+name: Unzip & Build NeuroPilot v4.3 APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip Merged v4.3 Project
+        run: |
+          rm -rf build_src
+          mkdir -p build_src
+          unzip -q NeuroPilot_AI_v4.3_Fola_38Flash.zip -d build_src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build, lint and verify v4.3 APK
+        working-directory: build_src/NeuroPilot-AI-v4.3
+        run: bash scripts/build-android.sh
+      - name: Upload NeuroPilot v4.3 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeuroPilot-AI-v4.3-APK
+          path: build_src/NeuroPilot-AI-v4.3/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
