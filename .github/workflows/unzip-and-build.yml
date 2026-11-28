@@ -33,6 +33,12 @@ jobs:
       - name: Build, lint and verify v4.3 APK
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: bash scripts/build-android.sh
+      - name: Show real error summary
+        if: failure()
+        working-directory: build_src/NeuroPilot-AI-v4.3
+        run: |
+          echo "=== ERROR SUMMARY ==="
+          grep -n -E -A8 "What went wrong|error:|FAILED|Execution failed" ci-reports/android-build.log | grep -v "^\S*\s*at " | head -80
       - name: Upload NeuroPilot v4.3 APK
         uses: actions/upload-artifact@v4
         with:
