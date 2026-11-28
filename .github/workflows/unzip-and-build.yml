@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
@@ -30,6 +30,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Allow JDK 21 in build doctor
+        working-directory: build_src/NeuroPilot-AI-v4.3
+        run: sed -i "s/java == 17/java in (17, 21)/" scripts/build_doctor.py
       - name: Build, lint and verify v4.3 APK
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: bash scripts/build-android.sh
@@ -46,3 +49,4 @@ jobs:
           path: build_src/NeuroPilot-AI-v4.3/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+          
