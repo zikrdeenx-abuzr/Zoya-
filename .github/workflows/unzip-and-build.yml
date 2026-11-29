@@ -503,7 +503,7 @@ jobs:
           print('calls patch applied')
           PYEOF
           python3 /tmp/calls_patch.py .
-      - name: Voice library - sorted list with listen-before-choose
+      - name: Voice library - all Gemini voices (male and female), listen before choose
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: |
           cat > /tmp/voices_patch.py <<'PYEOF'
@@ -524,7 +524,12 @@ jobs:
                               .setNegativeButton("Close", null)
                               .show();'''
           new = '''                List<AbuzarTtsEngine.VoiceOption> vlSorted = new ArrayList<>(voices);
-                          vlSorted.sort((vlA, vlB) -> naturalCompare(vlA.label(), vlB.label()));
+                          vlSorted.sort((vlA, vlB) -> {
+                              boolean vlSa = "studio".equals(vlA.language());
+                              boolean vlSb = "studio".equals(vlB.language());
+                              if (vlSa != vlSb) return vlSa ? -1 : 1;
+                              return naturalCompare(vlA.label(), vlB.label());
+                          });
                           String[] vlLabels = new String[vlSorted.size()];
                           for (int i = 0; i < vlSorted.size(); i++) vlLabels[i] = (i + 1) + ". " + vlSorted.get(i).label();
                           final String vlOrig = vault.ttsVoice();
@@ -575,9 +580,73 @@ jobs:
           '''
           s = s.replace(anchor, helper + anchor)
           open(H, 'w', encoding='utf-8').write(s)
+
+          # ---------- Hub texts: all voices, male and female ----------
+          s = open(H, encoding='utf-8').read()
+          assert 'Female Voice ID (Fola / Aoede / Sulafat)' in s
+          s = s.replace('Female Voice ID (Fola / Aoede / Sulafat)', 'Voice ID (any voice from the library)')
+          assert '\U0001F50D Choose a female voice (Voice Library)' in s
+          s = s.replace('\U0001F50D Choose a female voice (Voice Library)', '\U0001F50D Choose a voice - all male & female (Voice Library)')
+          open(H, 'w', encoding='utf-8').write(s)
+
+          # ---------- Voice engine: no gender filter, bigger page, 30 studio voices always included ----------
+          T = root + '/app/src/main/java/com/neuropilot/assistant/AbuzarTtsEngine.java'
+          s = open(T, encoding='utf-8').read()
+
+          old = '                .addQueryParameter("gender", "female")\n'
+          assert s.count(old) == 1, 'gender filter line not found'
+          s = s.replace(old, '')
+
+          old = '.addQueryParameter("page_size", "50");'
+          assert s.count(old) == 1, 'page_size not found'
+          s = s.replace(old, '.addQueryParameter("page_size", "100");')
+
+          old = '                    String desc = v.optString("description", "");'
+          assert s.count(old) == 1, 'desc line not found'
+          s = s.replace(old, '                    String vg = v.optString("gender", "");\n                    String desc = (vg.isEmpty() ? "" : vg + " \u00b7 ") + v.optString("description", "");')
+
+          old = '            callback.accept(list);\n        }).start();'
+          assert s.count(old) == 1, 'callback line not found'
+          studio = (
+              '            String[][] studio = {\n'
+              '                {"Zephyr","Female"},{"Puck","Male"},{"Charon","Male"},{"Kore","Female"},{"Fenrir","Male"},{"Leda","Female"},\n'
+              '                {"Orus","Male"},{"Aoede","Female"},{"Callirrhoe","Female"},{"Autonoe","Female"},{"Enceladus","Male"},{"Iapetus","Male"},\n'
+              '                {"Umbriel","Male"},{"Algieba","Male"},{"Despina","Female"},{"Erinome","Female"},{"Algenib","Male"},{"Rasalgethi","Male"},\n'
+              '                {"Laomedeia","Female"},{"Achernar","Female"},{"Alnilam","Male"},{"Schedar","Male"},{"Gacrux","Female"},{"Pulcherrima","Female"},\n'
+              '                {"Achird","Male"},{"Zubenelgenubi","Male"},{"Vindemiatrix","Female"},{"Sadachbia","Male"},{"Sadaltager","Male"},{"Sulafat","Female"}\n'
+              '            };\n'
+              '            for (String[] sv : studio) {\n'
+              '                boolean have = false;\n'
+              '                for (VoiceOption ex : list) if (ex.id().equalsIgnoreCase(sv[0])) { have = true; break; }\n'
+              '                if (!have) list.add(new VoiceOption(sv[0], "", "studio", sv[1] + " studio voice"));\n'
+              '            }\n'
+          )
+          s = s.replace(old, studio + old)
+          open(T, 'w', encoding='utf-8').write(s)
           print('voices patch applied')
           PYEOF
           python3 /tmp/voices_patch.py .
+      - name: Permission help - open app settings when mic or camera is denied
+        working-directory: build_src/NeuroPilot-AI-v4.3
+        run: |
+          cat > /tmp/perm_patch.py <<'PYEOF'
+          import sys
+          root = sys.argv[1]
+          H = root + '/app/src/main/java/com/neuropilot/assistant/AbuzarHubActivity.java'
+          s = open(H, encoding='utf-8').read()
+          old = '        super.onRequestPermissionsResult(requestCode, permissions, grantResults);\n        String act = pendingAction;'
+          assert s.count(old) == 1, 'permission result block not found'
+          new = ('        super.onRequestPermissionsResult(requestCode, permissions, grantResults);\n'
+                 '        if ((requestCode == 401 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)\n'
+                 '            || (requestCode == 402 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)) {\n'
+                 '            AbuzarBus.log("sys", "Permission is off. Opening app settings: Permissions > allow Microphone / Camera, then try again.");\n'
+                 '            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}\n'
+                 '        }\n'
+                 '        String act = pendingAction;')
+          open(H, 'w', encoding='utf-8').write(s.replace(old, new))
+          print('permission help applied')
+          PYEOF
+          python3 /tmp/perm_patch.py .
       - name: Build, lint and verify v4.3 APK
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: bash scripts/build-android.sh
