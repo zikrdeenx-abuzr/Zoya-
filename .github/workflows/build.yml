@@ -1,8 +1,11 @@
-name: Unzip & Build NeuroPilot v4.3 APK
+name: Unzip & Build NeuroPilot Zoya APK
 
 on:
   push:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -10,39 +13,44 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip Merged v4.3 Project
+
+      - name: Unzip Latest NeuroPilot Zoya Project
         run: |
           ls -la
-          ZIP=$(ls *NeuroPilot*.zip | head -n1)
-          echo "Using zip: $ZIP"
+          ZIP=$(ls -t *NeuroPilot*.zip | head -n1)
+          echo "Using newest zip: $ZIP"
           rm -rf build_src
           mkdir -p build_src
           unzip -q "$ZIP" -d build_src
           ls build_src
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
+
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
+
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Allow JDK 21 in build doctor
-        working-directory: build_src/NeuroPilot-AI-v4.3
-        run: sed -i "s/java == 17/java in (17, 21)/" scripts/build_doctor.py
+
       - name: Disable screenshot block (TEST BUILD ONLY)
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: |
           grep -rl FLAG_SECURE app/src/main/java | xargs sed -i -E 's#addFlags\((android\.view\.)?WindowManager\.LayoutParams\.FLAG_SECURE\)#addFlags(0 /* FLAG_SECURE */)#g'
           grep -rn "FLAG_SECURE" app/src/main/java | head -3
+
       - name: Live voice on normal speaker (media volume)
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: |
           sed -i 's/setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)/setUsage(AudioAttributes.USAGE_MEDIA)/' app/src/main/java/com/neuropilot/assistant/AbuzarLiveSession.java
           grep -n "USAGE_" app/src/main/java/com/neuropilot/assistant/AbuzarLiveSession.java
+
       - name: Camera button - switch back/front
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: |
@@ -70,11 +78,12 @@ jobs:
           print('camera patch applied')
           PYEOF
           python3 /tmp/cam_patch.py .
+
       - name: Zoya upgrades - name, memory, voice lock, voice quality
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: |
           cat > /tmp/zoya_patch.py <<'PYEOF'
-          import sys
+          import re, sys
           root = sys.argv[1]
           base = root + '/app/src/main/java/com/neuropilot/assistant/'
 
@@ -95,14 +104,12 @@ jobs:
               assert old in s, '%s: %r not found' % (n, old[:70])
               wr(n, s.replace(old, new))
 
-          # 1. Name: Abuzar -> Zoya (visible names, wake phrase, prompts)
           rep_any('AbuzarHubActivity.java', 'NeuroPilot Abuzar', 'NeuroPilot Zoya')
           rep_any('MainActivity.java', 'Abuzar Emotional AI Hub', 'Zoya Emotional AI Hub')
           rep_any('AbuzarBootReceiver.java', 'NeuroPilot Abuzar', 'NeuroPilot Zoya')
           rep_any('AbuzarBackgroundService.java', 'Hey Abuzar', 'Hey Zoya')
           rep('AbuzarBrainApi.java', 'history.addLast("Abuzar: "', 'history.addLast("Zoya: "')
 
-          # 2. Persona: female, Hinglish, correct spelling, recent conversation
           rep('AbuzarVault.java', "You are 'Abuzar' \u2014 the user's closest", "You are 'Zoya', a young woman \u2014 the user's closest")
           rep('AbuzarVault.java', 'personal AI companion. ");',
               'personal AI companion. ");\n        sb.append("You are a woman. In Hindi or Hinglish always use feminine forms for yourself (karti hoon, rahi hoon, gayi, sunti hoon) and never masculine forms. ");')
@@ -121,7 +128,6 @@ jobs:
                   }
                   if (rc.length() > 0) sb.append("\nEarlier conversation (use it for continuity, do not repeat it): ").append(rc.length() > 1500 ? rc.substring(rc.length() - 1500) : rc.toString());''')
 
-          # 3. Conversation memory: encrypted chat log kept across restarts
           rep('AbuzarVault.java', '    String systemPrompt(boolean live) {',
               r'''    void saveChatLog(String json) { prefs.edit().putString("chat_enc", encrypt(json)).apply(); }
 
@@ -243,26 +249,31 @@ jobs:
           rep('AbuzarBackgroundService.java', '        vault = new AbuzarVault(this);\n',
               '        vault = new AbuzarVault(this);\n        AbuzarBus.init(getApplicationContext());\n')
 
-          # 4. Wake word for Zoya + voice-lock training accepts any phrase + denial message
           rep('AbuzarBackgroundService.java', 'return t.contains("abuzar") ||',
               'return t.contains("zoya") || t.contains("zoia") || t.contains("zoyah") || t.contains("zoyaa") || t.contains("joya") || t.contains("soya") || t.contains("zoe a") || t.contains("joy a") || t.contains("soy a") || t.contains("zoey a") || t.contains("abuzar") ||')
           rep('AbuzarBackgroundService.java', 'if (!matchesWakePhrase(t)) continue;',
               'if (!matchesWakePhrase(t) && !(enrolling && fin && t.trim().length() >= 3)) continue;')
-          import re
           s = rd('AbuzarTtsEngine.java')
           pat = re.compile(r'String msg = localHindi\s*\?\s*"Yes, go ahead[^;]*;', re.S)
           assert len(pat.findall(s)) == 1, 'deny message block not found'
           s = pat.sub('String msg = "Sorry, you are not my " + bossName + ". Until my " + bossName + " gives permission, I cannot talk to you.";', s)
           wr('AbuzarTtsEngine.java', s)
 
-          # 5. Smoother Live voice: bigger playback buffer
           rep('AbuzarLiveSession.java', '.setBufferSizeInBytes(Math.max(minBuf, 24000))', '.setBufferSizeInBytes(Math.max(minBuf * 4, 48000))')
           print('zoya patch applied')
           PYEOF
           python3 /tmp/zoya_patch.py .
+
       - name: Build, check and verify APK
         working-directory: build_src/NeuroPilot-AI-v4.3
-        run: bash scripts/build-android.sh
+        run: |
+          if ! bash scripts/build-android.sh; then
+            echo "========== EXACT COMPILE / BUILD ERRORS =========="
+            grep -nE "error:|FAILURE:|What went wrong|Caused by:|Execution failed" ci-reports/android-build.log | head -n 45 || true
+            echo "=================================================="
+            exit 1
+          fi
+
       - name: Preserve build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -273,7 +284,9 @@ jobs:
             build_src/NeuroPilot-AI-v4.3/app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload NeuroPilot Zoya APK
+        uses: actions/upload-artifact@v4
         with:
           name: NeuroPilot-Zoya-APK
           path: build_src/NeuroPilot-AI-v4.3/app/build/outputs/apk/debug/*.apk
