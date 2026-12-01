@@ -1,4 +1,4 @@
-name: Unzip & Build NeuroPilot Zoya v11.1 APK
+name: Unzip & Build NeuroPilot Zoya v11.2 APK
 
 on:
   push:
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip Latest NeuroPilot Zoya v11.1 Project
+      - name: Unzip Latest NeuroPilot Zoya v11.2 Project
         run: |
           ls -la
           ZIP=$(ls -t *NeuroPilot*.zip | head -n1)
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: android-actions/setup-android@v3
         with:
@@ -79,7 +79,7 @@ jobs:
           PYEOF
           python3 /tmp/cam_patch.py .
 
-      - name: Zoya v11.1 upgrades - name, memory, voice lock, clap wake
+      - name: Zoya v11.2 upgrades - name, memory, voice lock, clap wake
         working-directory: build_src/NeuroPilot-AI-v4.3
         run: |
           cat > /tmp/zoya_patch.py <<'PYEOF'
@@ -205,7 +205,7 @@ jobs:
           wr('AbuzarTtsEngine.java', s)
 
           rep('AbuzarLiveSession.java', '.setBufferSizeInBytes(Math.max(minBuf, 24000))', '.setBufferSizeInBytes(Math.max(minBuf * 4, 48000))')
-          print('zoya v11.1 patch applied successfully')
+          print('zoya v11.2 patch applied successfully')
           PYEOF
           python3 /tmp/zoya_patch.py .
 
@@ -230,10 +230,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload NeuroPilot Zoya v11.1 APK
+      - name: Upload NeuroPilot Zoya v11.2 APK
         uses: actions/upload-artifact@v4
         with:
-          name: NeuroPilot-Zoya-v11.1-APK
+          name: NeuroPilot-Zoya-v11.2-APK
           path: build_src/NeuroPilot-AI-v4.3/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
