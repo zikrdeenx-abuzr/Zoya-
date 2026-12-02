@@ -1,4 +1,4 @@
- name: Unzip & Build NeuroPilot Zoya v12.5 APK
+name: Unzip & Build NeuroPilot Zoya v12.5 APK
 
 on:
   push:
