@@ -1,239 +1,60 @@
-name: Unzip & Build NeuroPilot Zoya v12.5 APK
+name: Deploy Zoya AI Holographic Interface
 
 on:
   push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - name: Unzip Latest NeuroPilot Zoya v12.5 Project
+      - name: Prepare Zoya AI Web Bundle
         run: |
-          ls -la
-          ZIP=$(ls -t *NeuroPilot*.zip | head -n1)
-          echo "Using newest zip: $ZIP"
-          rm -rf build_src
-          mkdir -p build_src
-          unzip -q "$ZIP" -d build_src
-          ls build_src
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: ''
-
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Disable screenshot block (TEST BUILD ONLY)
-        working-directory: build_src/NeuroPilot-AI-v4.3
-        run: |
-          grep -rl FLAG_SECURE app/src/main/java | xargs sed -i -E 's#addFlags\((android\.view\.)?WindowManager\.LayoutParams\.FLAG_SECURE\)#addFlags(0 /* FLAG_SECURE */)#g'
-          grep -rn "FLAG_SECURE" app/src/main/java | head -3
-
-      - name: Live voice on normal speaker (media volume)
-        working-directory: build_src/NeuroPilot-AI-v4.3
-        run: |
-          sed -i 's/setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)/setUsage(AudioAttributes.USAGE_MEDIA)/' app/src/main/java/com/neuropilot/assistant/AbuzarLiveSession.java
-          grep -n "USAGE_" app/src/main/java/com/neuropilot/assistant/AbuzarLiveSession.java
-
-      - name: Camera button - switch back/front
-        working-directory: build_src/NeuroPilot-AI-v4.3
-        run: |
-          cat > /tmp/cam_patch.py <<'PYEOF'
-          import sys
-          base = sys.argv[1] + '/app/src/main/java/com/neuropilot/assistant/'
-
-          p = base + 'AbuzarVisionEngine.java'
-          s = open(p).read()
-          old = 'private volatile boolean useFront = false;'
-          assert s.count(old) == 1, 'useFront line not found'
-          s = s.replace(old, old + '\n    boolean isFront() { return useFront; }')
-          open(p, 'w').write(s)
-
-          p = base + 'AbuzarBackgroundService.java'
-          s = open(p).read()
-          old = 'if (vision.isRunning()) vision.stopCamera(); else startCameraSafe(false);'
-          assert s.count(old) == 1, 'camera toggle line not found'
-          new = ('if (vision.isRunning() && !vision.isFront() && !vision.isWatchEnabled() && !vision.isHandEnabled() && !vision.isEyeEnabled()) { '
-                 'AbuzarBus.log("sys", "Front camera on"); startCameraSafe(true); } '
-                 'else if (vision.isRunning()) { vision.stopCamera(); } '
-                 'else { AbuzarBus.log("sys", "Back camera on"); startCameraSafe(false); }')
-          s = s.replace(old, new)
-          open(p, 'w').write(s)
-          print('camera patch applied')
-          PYEOF
-          python3 /tmp/cam_patch.py .
-
-      - name: Zoya v12.5 upgrades - name, memory, voice lock, clap wake
-        working-directory: build_src/NeuroPilot-AI-v4.3
-        run: |
-          cat > /tmp/zoya_patch.py <<'PYEOF'
-          import re, sys
-          root = sys.argv[1]
-          base = root + '/app/src/main/java/com/neuropilot/assistant/'
-
-          def rd(n):
-              return open(base + n, encoding='utf-8').read()
-
-          def wr(n, s):
-              open(base + n, 'w', encoding='utf-8').write(s)
-
-          def rep(n, old, new, count=1):
-              s = rd(n)
-              c = s.count(old)
-              assert c == count, '%s: expected %d of %r, found %d' % (n, count, old[:70], c)
-              wr(n, s.replace(old, new))
-
-          def rep_any(n, old, new):
-              s = rd(n)
-              assert old in s, '%s: %r not found' % (n, old[:70])
-              wr(n, s.replace(old, new))
-
-          rep_any('AbuzarHubActivity.java', 'NeuroPilot Abuzar', 'NeuroPilot Zoya')
-          rep_any('MainActivity.java', 'Abuzar Emotional AI Hub', 'Zoya Emotional AI Hub')
-          rep_any('AbuzarBootReceiver.java', 'NeuroPilot Abuzar', 'NeuroPilot Zoya')
-          rep_any('AbuzarBackgroundService.java', 'Hey Abuzar', 'Hey Zoya')
-          rep('AbuzarBrainApi.java', 'history.addLast("Abuzar: "', 'history.addLast("Zoya: "')
-
-          rep('AbuzarVault.java', "You are 'Abuzar' \u2014 the user's closest", "You are 'Zoya', a young woman \u2014 the user's closest")
-          rep('AbuzarVault.java', 'personal AI companion. ");',
-              'personal AI companion. ");\n        if (!"male".equalsIgnoreCase(assistantGender())) sb.append("You are a woman. In Hindi or Hinglish always use feminine forms for yourself (karti hoon, rahi hoon, gayi, sunti hoon) and never masculine forms. ");')
-          rep('AbuzarVault.java',
-              "Always speak in simple, natural, conversational English (for example: 'Absolutely, that's fine', 'Take it easy', 'No worries, I'm here'); avoid stiff, formal wording. ",
-              "Speak in simple, natural Hinglish (Hindi written in Roman letters mixed with easy English) and mirror the user's language: if the user speaks only English, reply in English. Never reply in Spanish or any other language unless the user asks for it. Write every word with its correct, simple spelling and avoid stiff, formal wording. ")
-          rep('AbuzarVault.java',
-              'if (!n.isEmpty()) sb.append("\\nThe user\'s secure memory: ").append(String.join("; ", n));',
-              'if (!n.isEmpty()) sb.append("\\nThe user\'s secure memory: ").append(String.join("; ", n));\n'
-              '        StringBuilder rc = new StringBuilder();\n'
-              '        java.util.List<AbuzarBus.ChatItem> recent = new java.util.ArrayList<>(AbuzarBus.logs);\n'
-              '        for (int i = Math.max(0, recent.size() - 12); i < recent.size(); i++) {\n'
-              '            AbuzarBus.ChatItem it = recent.get(i);\n'
-              '            if ("me".equals(it.role())) rc.append("User: ").append(it.text()).append(" | ");\n'
-              '            else if ("ai".equals(it.role())) rc.append("You: ").append(it.text()).append(" | ");\n'
-              '        }\n'
-              '        if (rc.length() > 0) sb.append("\\nEarlier conversation (use it for continuity, do not repeat it): ").append(rc.length() > 1500 ? rc.substring(rc.length() - 1500) : rc.toString());')
-
-          rep('AbuzarVault.java', '    String systemPrompt(boolean live) {',
-              '    void saveChatLog(String json) { prefs.edit().putString("chat_enc", encrypt(json)).apply(); }\n\n'
-              '    String loadChatLog() {\n'
-              '        String raw = prefs.getString("chat_enc", "");\n'
-              '        if (raw == null || raw.isEmpty()) return "";\n'
-              '        try {\n'
-              '            String d = decrypt(raw);\n'
-              '            return d == null ? "" : d;\n'
-              '        } catch (Exception e) {\n'
-              '            return "";\n'
-              '        }\n'
-              '    }\n\n'
-              '    String systemPrompt(boolean live) {')
-          rep('AbuzarVault.java', 'void clearNotes() { prefs.edit().remove("notes_enc").apply(); }',
-              'void clearNotes() { prefs.edit().remove("notes_enc").remove("chat_enc").apply(); AbuzarBus.logs.clear(); AbuzarBus.notifyListeners(); }')
-
-          rep('AbuzarBus.java', '        while (logs.size() > 80) logs.remove(0);\n        notifyListeners();',
-              '        while (logs.size() > 80) logs.remove(0);\n        persistAsync();\n        notifyListeners();')
-          rep('AbuzarBus.java', '    static void log(String role, String text) {',
-              '    private static volatile android.content.Context appCtx;\n'
-              '    private static volatile boolean inited = false;\n'
-              '    private static final java.util.concurrent.ExecutorService saver = java.util.concurrent.Executors.newSingleThreadExecutor();\n'
-              '    private static final java.util.concurrent.atomic.AtomicBoolean savePending = new java.util.concurrent.atomic.AtomicBoolean(false);\n\n'
-              '    static synchronized void init(android.content.Context c) {\n'
-              '        if (inited || c == null) return;\n'
-              '        inited = true;\n'
-              '        appCtx = c.getApplicationContext();\n'
-              '        try {\n'
-              '            String raw = new AbuzarVault(appCtx).loadChatLog();\n'
-              '            if (!raw.isEmpty() && logs.isEmpty()) {\n'
-              '                org.json.JSONArray arr = new org.json.JSONArray(raw);\n'
-              '                for (int i = 0; i < arr.length(); i++) {\n'
-              '                    org.json.JSONObject o = arr.getJSONObject(i);\n'
-              '                    logs.add(new ChatItem(o.optString("r"), o.optString("t")));\n'
-              '                }\n'
-              '            }\n'
-              '        } catch (Throwable ignored) {}\n'
-              '        notifyListeners();\n'
-              '    }\n\n'
-              '    private static void persistAsync() {\n'
-              '        final android.content.Context c = appCtx;\n'
-              '        if (c == null || !savePending.compareAndSet(false, true)) return;\n'
-              '        saver.execute(() -> {\n'
-              '            try { Thread.sleep(800L); } catch (Exception ignored) {}\n'
-              '            savePending.set(false);\n'
-              '            try {\n'
-              '                java.util.List<ChatItem> snap = new java.util.ArrayList<>(logs);\n'
-              '                org.json.JSONArray arr = new org.json.JSONArray();\n'
-              '                for (int i = Math.max(0, snap.size() - 40); i < snap.size(); i++) {\n'
-              '                    ChatItem it = snap.get(i);\n'
-              '                    if (!"me".equals(it.role()) && !"ai".equals(it.role())) continue;\n'
-              '                    String t = it.text().length() > 400 ? it.text().substring(0, 400) : it.text();\n'
-              '                    arr.put(new org.json.JSONObject().put("r", it.role()).put("t", t));\n'
-              '                }\n'
-              '                new AbuzarVault(c).saveChatLog(arr.toString());\n'
-              '            } catch (Throwable ignored) {}\n'
-              '        });\n'
-              '    }\n\n'
-              '    static void log(String role, String text) {')
-
-          rep('AbuzarHubActivity.java', '        vault = new AbuzarVault(this);\n',
-              '        vault = new AbuzarVault(this);\n        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n        AbuzarBus.init(getApplicationContext());\n')
-          rep('AbuzarBackgroundService.java', '        vault = new AbuzarVault(this);\n',
-              '        vault = new AbuzarVault(this);\n        AbuzarBus.init(getApplicationContext());\n')
-
-          rep('AbuzarBackgroundService.java', 'return t.contains("abuzar") ||',
-              'return t.contains("zoya") || t.contains("zoia") || t.contains("zoyah") || t.contains("zoyaa") || t.contains("joya") || t.contains("soya") || t.contains("zoe a") || t.contains("joy a") || t.contains("soy a") || t.contains("zoey a") || t.contains("abuzar") ||')
-          rep('AbuzarBackgroundService.java', 'if (!matchesWakePhrase(t)) continue;',
-              'if (!matchesWakePhrase(t) && !(enrolling && fin && t.trim().length() >= 3)) continue;')
-
-          s = rd('AbuzarTtsEngine.java')
-          pat = re.compile(r'String msg = localHindi\s*\?\s*"Yes, go ahead[^;]*;', re.S)
-          assert len(pat.findall(s)) == 1, 'deny message block not found'
-          s = pat.sub('String msg = "Sorry, you are not my " + bossName + ". Until my " + bossName + " gives permission, I cannot talk to you.";', s)
-          wr('AbuzarTtsEngine.java', s)
-
-          rep('AbuzarLiveSession.java', '.setBufferSizeInBytes(Math.max(minBuf, 24000))', '.setBufferSizeInBytes(Math.max(minBuf * 4, 48000))')
-          print('zoya v12.5 patch applied successfully')
-          PYEOF
-          python3 /tmp/zoya_patch.py .
-
-      - name: Build, check and verify APK
-        working-directory: build_src/NeuroPilot-AI-v4.3
-        run: |
-          if ! bash scripts/build-android.sh; then
-            echo "========== EXACT COMPILE / BUILD ERRORS =========="
-            grep -nE "error:|FAILURE:|What went wrong|Caused by:|Execution failed" ci-reports/android-build.log | head -n 50 || true
-            echo "=================================================="
-            exit 1
+          mkdir -p _site/intro_videos _site/extra_videos _site/assets
+          if [ -f "zoya_ai_interface.html" ]; then
+            cp zoya_ai_interface.html _site/index.html
+            cp zoya_ai_interface.html _site/zoya_ai_interface.html
           fi
+          if [ -f "zoya-hologram.png" ]; then
+            cp zoya-hologram.png _site/zoya-hologram.png
+          fi
+          if [ -d "intro_videos" ]; then
+            cp -r intro_videos/* _site/intro_videos/ 2>/dev/null || true
+          fi
+          if [ -d "extra_videos" ]; then
+            cp -r extra_videos/* _site/extra_videos/ 2>/dev/null || true
+          fi
+          if [ -d "assets" ]; then
+            cp -r assets/* _site/assets/ 2>/dev/null || true
+          fi
+          touch _site/.nojekyll
 
-      - name: Preserve build diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Android-build-diagnostics
-          path: |
-            build_src/NeuroPilot-AI-v4.3/ci-reports/
-            build_src/NeuroPilot-AI-v4.3/app/build/reports/lint-results-debug.*
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
 
-      - name: Upload NeuroPilot Zoya v12.5 APK
-        uses: actions/upload-artifact@v4
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: NeuroPilot-Zoya-v12.5-APK
-          path: build_src/NeuroPilot-AI-v4.3/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
